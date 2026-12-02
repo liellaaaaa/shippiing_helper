@@ -546,7 +546,7 @@ class MSDSGeneratorService:
         )
         # 规则C：CAS 尾部多余数字 + 行尾相同数字（老数据含量缺 %）
         components_str = re.sub(
-            r"(\d{2,7}-\d{1,2}-\d)(\d{1,3})\s+(?=(\d+(?:\.\d+)?)\s*(?:$|[,;，；\n]))",
+            r"(\d{2,7}-\d{1,2}-\d)(\d{1,3})\s+(\d+(?:\.\d+)?)(?=\s*(?:$|[,;，；\n]))",
             lambda m: f"{m.group(1)} {m.group(3)}%" if m.group(2) == m.group(3) else m.group(0),
             components_str,
         )

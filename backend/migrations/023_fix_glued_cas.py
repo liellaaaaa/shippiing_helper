@@ -54,7 +54,9 @@ BAD_CAS = re.compile(r"^(\d{2,7}-\d{1,2}-\d)(\d{1,3})$")
 # 文本：CAS + 多余数字 + 空格 + 相同含量（回写产物）
 GLUE_TEXT = re.compile(r"(\d{2,7}-\d{1,2}-\d)(\d{1,3})\s+(?=(\d+(?:\.\d+)?)\s*[%％])")
 # 文本：CAS 尾部多余数字 + 行尾相同数字（老数据含量缺 %，如 7732-18-560 60）
-GLUE_TEXT_NOPCT = re.compile(r"(\d{2,7}-\d{1,2}-\d)(\d{1,3})\s+(?=(\d+(?:\.\d+)?)\s*(?:$|[,;，；\n]))", re.M)
+GLUE_TEXT_NOPCT = re.compile(r"(\d{2,7}-\d{1,2}-\d)(\d{1,3})\s+(\d+(?:\.\d+)?)(?=\s*(?:$|[,;，；\n]))", re.M)
+# 文本：含量后粘连重复数字（如 60%60 → 60%，历史修复脚本的残值）
+MANGLED_PCT = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)%\1(?![\d.])")
 # 文本：CAS 直接粘连数字+%
 GLUE_DIRECT = re.compile(r"(\d{2,7}-\d{1,2}-\d)(\d{1,3})\s*[%％]")
 # 文本中可直接确证的源头坏号（9084-06-4 为分散剂NNO 权威 CAS，外部核实）
@@ -114,6 +116,7 @@ def fix_text(text: str) -> tuple[str, bool]:
     out = GLUE_TEXT_NOPCT.sub(
         lambda m: f"{m.group(1)} {m.group(3)}%" if m.group(2) == m.group(3) else m.group(0), out
     )
+    out = MANGLED_PCT.sub(r"\1%", out)
     out = BAD_TOKEN_FIX.sub(BAD_TOKEN_NEW, out)
     return out, out != text
 

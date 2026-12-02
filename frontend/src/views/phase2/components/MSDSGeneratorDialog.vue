@@ -1040,7 +1040,7 @@ function parseIngredients(ingredients: string): any[] {
   )
   // 规则C：CAS 尾部多余数字 + 行尾相同数字（老数据含量缺 %，如 7732-18-560 60 → 7732-18-5 60%）
   text = text.replace(
-    /(\d{2,7}-\d{1,2}-\d)(\d{1,3})\s+(?=(\d+(?:\.\d+)?)\s*(?:$|[,;，；\n]))/gm,
+    /(\d{2,7}-\d{1,2}-\d)(\d{1,3})\s+(\d+(?:\.\d+)?)(?=\s*(?:$|[,;，；\n]))/gm,
     (m: string, cas: string, extra: string, pct: string) => (extra === pct ? `${cas} ${pct}%` : m)
   )
 

@@ -55,6 +55,9 @@ BAD_CAS = re.compile(r"^(\d{2,7}-\d{1,2}-\d)(\d{1,3})$")
 GLUE_TEXT = re.compile(r"(\d{2,7}-\d{1,2}-\d)(\d{1,3})\s+(?=(\d+(?:\.\d+)?)\s*[%％])")
 # 文本：CAS 直接粘连数字+%
 GLUE_DIRECT = re.compile(r"(\d{2,7}-\d{1,2}-\d)(\d{1,3})\s*[%％]")
+# 文本中可直接确证的源头坏号（9084-06-4 为分散剂NNO 权威 CAS，外部核实）
+BAD_TOKEN_FIX = re.compile(r"(?<![\d-])9084-06-0\d(?!\d)")
+BAD_TOKEN_NEW = "9084-06-4"
 
 
 def fix_cas_value(cas: str, name: str, pct: str) -> tuple[str, str]:
@@ -106,6 +109,7 @@ def fix_text(text: str) -> tuple[str, bool]:
         return text, False
     out = GLUE_DIRECT.sub(r"\1 \2%", text)
     out = GLUE_TEXT.sub(lambda m: f"{m.group(1)} " if m.group(2) == m.group(3) else m.group(0), out)
+    out = BAD_TOKEN_FIX.sub(BAD_TOKEN_NEW, out)
     return out, out != text
 
 

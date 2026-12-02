@@ -535,6 +535,16 @@ class MSDSGeneratorService:
         if not components_str:
             return []
 
+        # 修复历史污染文本：CAS 校验码后被吞入的含量数字
+        # 规则A：CAS 直接粘连数字+%（7732-18-570% → 7732-18-5 70%）
+        components_str = re.sub(r"(\d{2,7}-\d{1,2}-\d)(\d{1,3})\s*[%％]", r"\1 \2%", components_str)
+        # 规则B：CAS 尾部多余数字 + 空格 + 与其相同的含量（导入回写产物）
+        components_str = re.sub(
+            r"(\d{2,7}-\d{1,2}-\d)(\d{1,3})\s+(?=(\d+(?:\.\d+)?)\s*[%％])",
+            lambda m: f"{m.group(1)} " if m.group(2) == m.group(3) else m.group(0),
+            components_str,
+        )
+
         # CAS pattern: 2-7 digits, dash, 1-2 digits, dash, 1-3 digits
         cas_pattern = re.compile(r"(\d{2,7}-\d{1,2}-\d{1,3})")
         # Percentage pattern: comma/semicolon before digits+percent

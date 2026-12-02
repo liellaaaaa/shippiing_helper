@@ -732,6 +732,13 @@ function onMsdsGenerated(config: any) {
 }
 
 async function onIngredientsUpdated(data: { internalCode: string; customsIngredients: string }) {
+  // 先同步本地状态：MSDS 弹窗重开时从 allLedgerItems 取数，
+  // 若只调 API 不更新本地，旧文本会被重新解析成同样的「新配方」，导致反复重复导入
+  for (const it of allLedgerItems.value) {
+    if (data.internalCode && it.internal_code === data.internalCode) {
+      it.customs_ingredients = data.customsIngredients
+    }
+  }
   const orderNo = currentOrderInfo.value.order_no
   if (!orderNo) return
   try {

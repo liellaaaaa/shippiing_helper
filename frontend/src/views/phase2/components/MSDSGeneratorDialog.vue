@@ -953,7 +953,15 @@ async function importAllFormulas() {
   let failCount = 0
   for (const formula of newFormulas.value) {
     // composition already pre-parsed on init; use directly
-    const composition = formula.composition || []
+    // 含量补 %：用户手填纯数字时自动带上（已带 % 不重复），保证入库格式统一
+    const composition = (formula.composition || []).map((c: any) => {
+      const comp = { ...c }
+      if (comp.percentage) {
+        const num = String(comp.percentage).replace(/[%％\s]/g, '')
+        comp.percentage = num ? `${num}%` : ''
+      }
+      return comp
+    })
 
     // Get appearance from orderItems (passed from Phase2Workflow)
     let appearance = formula.appearance || ''
@@ -1021,6 +1029,15 @@ function parseIngredients(ingredients: string): any[] {
     .replace(/、/g, ',')         // normalize enum comma
     .replace(/\s+/g, ' ')       // collapse whitespace
     .trim()
+
+  // 修复历史污染文本：CAS 校验码后被吞入的含量数字（组分校准）
+  // 规则A：CAS 直接粘连数字+%（如 7732-18-570% → 7732-18-5 70%），真实 CAS 不会紧贴 %
+  text = text.replace(/(\d{2,7}-\d{1,2}-\d)(\d{1,3})\s*%/g, (_m: string, cas: string, extra: string) => `${cas} ${extra}%`)
+  // 规则B：CAS 尾部多余数字 + 空格 + 与其完全相同的含量（导入回写产物，如 7732-18-570 70%）
+  text = text.replace(
+    /(\d{2,7}-\d{1,2}-\d)(\d{1,3})\s+(?=(\d+(?:\.\d+)?)\s*[%％])/g,
+    (m: string, cas: string, extra: string, pct: string) => (extra === pct ? `${cas} ` : m)
+  )
 
   // 先把括号里的 CAS 号抽出来，避免被当作备注删掉（如 水（7732-18-5））
   text = text.replace(/[（(]\s*(\d{2,7}-\d{1,2}-\d{1,3})\s*[）)]/g, ' $1 ')
@@ -1108,7 +1125,20 @@ function parseIngredients(ingredients: string): any[] {
     }
 
     if (comp.component_cn || comp.cas || comp.percentage) {
-      result.push(comp)
+      // 含量统一为「数字+%」：解析出的已带 % 不重复，纯数字自动补一个
+      if (comp.percentage) {
+        const num = comp.percentage.replace(/[%％\s]/g, '')
+        comp.percentage = num ? `${num}%` : ''
+      }
+      // 过滤解析噪声行：
+      // ① 组分名无实义字符（如游离的 %、+）且无 CAS、无含量 —— 纯符号错位产物
+      // ② 有含量但无名无号的孤儿行 —— 百分号脱离组分后残留
+      const meaningful = /[\u4e00-\u9fffA-Za-z0-9]/.test(comp.component_cn || '')
+      if ((!meaningful && !comp.cas && !comp.percentage) || (!comp.component_cn && !comp.cas)) {
+        // 丢弃，不进成分表
+      } else {
+        result.push(comp)
+      }
     }
 
     // Skip separator tokens between components (e.g. `,` `;` `:` between two components)

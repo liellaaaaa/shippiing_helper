@@ -558,11 +558,13 @@ class MSDSGeneratorService:
         # Fallback: digits immediately followed by %
         pct_pattern2 = re.compile(r"(\d+(?:\.\d+)?)\s*[%％]")
 
-        # Step 1: Split into blocks（"+"分隔 / 2+空格 / 单换行）
-        if "+" in components_str:
+        # Step 1: Split into blocks（换行优先按行，其次"+"；否则整串 CAS 驱动解析）
+        if "\n" in components_str:
+            blocks = [b.strip() for b in components_str.replace("\r", "").split("\n") if b.strip()]
+        elif "+" in components_str:
             blocks = [b.strip() for b in components_str.split("+") if b.strip()]
         else:
-            blocks = [b.strip() for b in re.split(r"\s{2,}|\n", components_str) if b.strip()]
+            blocks = [components_str.strip()]
 
         results = []
 
@@ -594,7 +596,6 @@ class MSDSGeneratorService:
                     pct_segment = after_cas[:next_boundary]
                     pct_match = pct_pattern.search(pct_segment) or pct_pattern2.search(pct_segment)
                     percentage = (pct_match.group(1) + "%") if pct_match else ""
-
                     verified = self._verify_ingredient(name)
                     results.append({
                         "component_cn": name,
@@ -602,6 +603,21 @@ class MSDSGeneratorService:
                         "percentage": percentage,
                         "verified": verified,
                     })
+
+                    # 最后一个 CAS 的尾段可能还挂着一个无 CAS 的成分（如 "…50%   水 50%"）
+                    if i == len(cas_matches) - 1 and pct_match:
+                        tail = pct_segment[pct_match.end():].strip(" ,;，；")
+                        m2 = re.search(
+                            r"([\u4e00-\u9fa5][\u4e00-\u9fa5A-Za-z0-9]{0,20})\s*[:：]?\s*(\d+(?:\.\d+)?)\s*[%％]\s*$",
+                            tail,
+                        )
+                        if m2 and self.get_cas_by_ingredient_name(m2.group(1)):
+                            results.append({
+                                "component_cn": m2.group(1),
+                                "cas": self.get_cas_by_ingredient_name(m2.group(1)) or "",
+                                "percentage": m2.group(2) + "%",
+                                "verified": self._verify_ingredient(m2.group(1)),
+                            })
             else:
                 # No CAS found — treat entire block as one component
                 pct_match = pct_pattern.search(block) or pct_pattern2.search(block)
@@ -612,9 +628,11 @@ class MSDSGeneratorService:
                     name = re.sub(r"[,;:]\s*$", "", name).strip()
 
                 verified = self._verify_ingredient(name)
+                # 无 CAS 的成分名用成分库补齐（如 "水 60%" 源数据缺 CAS）
+                cas_fill = self.get_cas_by_ingredient_name(name) or ""
                 results.append({
                     "component_cn": name,
-                    "cas": "",
+                    "cas": cas_fill,
                     "percentage": percentage,
                     "verified": verified,
                 })

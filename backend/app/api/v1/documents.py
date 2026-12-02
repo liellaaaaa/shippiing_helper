@@ -136,7 +136,10 @@ async def load_msds(msds_id: int):
         if not record:
             return {"error": "MSDS file not found"}
         svc = DocumentService()
-        content, doc_key, _ = svc.load_msds_file(record)
+        try:
+            content, doc_key, _ = svc.load_msds_file(record)
+        except FileNotFoundError as e:
+            return {"error": f"MSDS 源文件已丢失，请重新上传或重建索引: {e}"}
         token, config, safe_key = oo_svc.create_config(doc_key, "docx")
         # Use safe_key (UUID) as doc_key so OnlyOffice can find it by documentKey
         _save_doc_to_db(safe_key, "msds", content, storage_key=safe_key)

@@ -558,11 +558,11 @@ class MSDSGeneratorService:
         # Fallback: digits immediately followed by %
         pct_pattern2 = re.compile(r"(\d+(?:\.\d+)?)\s*[%％]")
 
-        # Step 1: Split into blocks
+        # Step 1: Split into blocks（"+"分隔 / 2+空格 / 单换行）
         if "+" in components_str:
             blocks = [b.strip() for b in components_str.split("+") if b.strip()]
         else:
-            blocks = [b.strip() for b in re.split(r"\s{2,}", components_str) if b.strip()]
+            blocks = [b.strip() for b in re.split(r"\s{2,}|\n", components_str) if b.strip()]
 
         results = []
 
@@ -581,8 +581,10 @@ class MSDSGeneratorService:
                     # Component name: text before this CAS (or after previous CAS)
                     name_start = 0 if i == 0 else cas_matches[i - 1].end()
                     name = block[name_start:cas_start]
-                    name = re.sub(r"[,;:]\s*$", "", name).strip()
-                    name = re.sub(r"^\s*[,;:]\s*", "", name).strip()
+                    # 剥掉上一个成分残留的含量（如 "30%, 水" / "30%水"）
+                    name = re.sub(r"\d+(?:\.\d+)?\s*[%％]", "", name)
+                    name = re.sub(r"[,;:，；：]\s*$", "", name).strip()
+                    name = re.sub(r"^\s*[,;:，；：\s]*", "", name).strip()
 
                     # Percentage: text after this CAS until next CAS or end
                     after_cas = block[cas_end:]

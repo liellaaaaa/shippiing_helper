@@ -90,7 +90,6 @@ async def get_order_pi_contracts(
         internal_codes = list(set(r.internal_code for r in all_records if r.internal_code))
         if not internal_codes:
             return []
-        from app.models.pi_contract import PiContractItem
         pi_items = db.query(PiContractItem).filter(
             PiContractItem.internal_code.in_(internal_codes)
         ).all()

@@ -265,6 +265,10 @@ def merge_quoted_lines(lines: list[str], raw_text: str = "") -> list[str]:
                         and not re.match(r'^WA\d', first_col)                    # 不是客户编码
                         and not re.match(r'^HT\d', first_col)                    # 不是PI号
                         and len(first_col) > 3                                    # 排除短数字
+                        # 不是代码型编号（K7791 / B-40EA / CF1281 等，无空格的字母数字-连字符代码）
+                        and not re.match(r'^[A-Za-z][A-Za-z0-9-]{1,15}$', first_col)
+                        # 与上一行首列相同（同一客户编码开头）→ 是新数据行而非续行
+                        and first_col != prev_parts[0]
                     )
                     if looks_like_continuation:
                         # 第0列 → 并入上一行最后字段
@@ -289,6 +293,11 @@ def merge_quoted_lines(lines: list[str], raw_text: str = "") -> list[str]:
                 and len(prev_parts) + len(line_cols) >= FULL_ROW_MIN_COLS
                 and not any(normalize_column_name(p) for p in prev_parts)
                 and not any(normalize_column_name(p) for p in line_cols)
+                # 守卫1：两行等宽 → 更可能是同一窄表的完整数据行，而非碎片
+                # （如 6列表头+6列数据行的窄表，相邻两行各自完整）
+                and len(prev_parts) != len(line_cols)
+                # 守卫2：非空且相同的首列（如同一订单号/客户编码开头）→ 各自为完整行
+                and (prev_parts[0].strip() != line_cols[0].strip() or not line_cols[0].strip())
             ):
                 result[-1] = join_cols(prev_parts + line_cols)
                 i += 1
@@ -341,6 +350,47 @@ def build_positional_map(col_count: int) -> dict[int, str]:
         if field_name is not None:
             col_map[i] = field_name
     return col_map
+
+
+# 企业微信销售订单 14 列版式（无表头，纯数据行粘贴）：
+# 客户编码|订单号|业务员|出货抬头|出货渠道|订单量kg|单价/kg|总金额|内部编号|外观|H.S.Code|报关名称|成分|交货日期
+LAYOUT_14: dict[int, str] = {
+    0: "customer_code",
+    1: "order_no",
+    2: "salesperson",
+    3: "shipment_title",
+    4: "shipment_channel",
+    5: "quantity_kg",
+    6: "unit_price",
+    7: "total_amount",
+    8: "internal_code",
+    9: "product_appearance",
+    10: "hs_code",
+    11: "customs_name",
+    12: "customs_ingredients",
+    13: "order_date",
+}
+
+
+def _matches_layout_14(first_row_parts: list[str]) -> bool:
+    """判断无表头数据行是否符合 14 列企业微信版式。
+
+    双信号判据，降低与 23 列标准版式混淆的误判：
+    - col1 像 PI/订单号（HT/PI/PO 开头的字母数字，或日期）
+    - col8 像内部编号（无空格的字母数字-连字符代码，如 CF068M / LB-182 / K42-P）
+    """
+    import re
+
+    if len(first_row_parts) < 14:
+        return False
+    order_no = first_row_parts[1].strip()
+    internal_code = first_row_parts[8].strip()
+    ok_order = bool(
+        re.match(r"^(HT|PI|PO)[A-Z0-9]{4,}$", order_no, re.I)
+        or re.match(r"^\d{4}[-/年]", order_no)
+    )
+    ok_code = bool(re.match(r"^[A-Za-z][A-Za-z0-9-]{1,15}$", internal_code))
+    return ok_order and ok_code
 
 
 def parse_row(parts: list[str], col_map: dict[int, str]) -> dict[str, str | float | None]:
@@ -408,7 +458,11 @@ def parse_pasted_data(
             has_header = False   # 8-col short format has no header row — first line is data
         else:
             # For long rows: treat first line as data row
-            col_map = build_positional_map(col_count)
+            if _matches_layout_14(split_line(lines[0])):
+                # 企业微信 14 列版式（客户编码开头、内部编号在第 9 列）
+                col_map = dict(LAYOUT_14)
+            else:
+                col_map = build_positional_map(col_count)
 
     # Parse data rows — skip header row if present
     raw_items: list[dict] = []
@@ -471,6 +525,8 @@ def parse_pasted_data(
             spec_abnormal=item.get("spec_abnormal"),
             shipment_title=item.get("shipment_title"),
             document_type=item.get("document_type"),
+            product_appearance=item.get("product_appearance"),
+            customs_ingredients=item.get("customs_ingredients"),
         )
         orders_by_no[order_no].items.append(order_item)
 
